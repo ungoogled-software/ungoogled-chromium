@@ -18,7 +18,7 @@
 +call python3 "%~dp0gclient.py" %*
 --- a/gclient.py
 +++ b/gclient.py
-@@ -126,8 +126,8 @@ DEPOT_TOOLS_DIR = os.path.dirname(os.pat
+@@ -130,8 +130,8 @@ DEPOT_TOOLS_DIR = os.path.dirname(os.pat
  # one, e.g. if a spec explicitly says `cache_dir = None`.)
  UNSET_CACHE_DIR = object()
  
@@ -29,7 +29,7 @@
  
  PREVIOUS_SYNC_COMMITS = "GCLIENT_PREVIOUS_SYNC_COMMITS"
  
-@@ -458,6 +458,7 @@ class Dependency(gclient_utils.WorkItem,
+@@ -465,6 +465,7 @@ class Dependency(gclient_utils.WorkItem,
          git_dependencies_state=gclient_eval.DEPS,
          print_outbuf=False,
      ):
@@ -37,7 +37,7 @@
          gclient_utils.WorkItem.__init__(self, name)
          DependencySettings.__init__(
              self,
-@@ -862,6 +863,7 @@ class Dependency(gclient_utils.WorkItem,
+@@ -985,6 +986,7 @@ class Dependency(gclient_utils.WorkItem,
  
              condition = dep_value.get("condition")
              dep_type = dep_value.get("dep_type")
@@ -45,7 +45,7 @@
  
              if not self._get_option("process_all_deps", False):
                  should_process = should_process and _should_process(condition)
-@@ -921,6 +923,13 @@ class Dependency(gclient_utils.WorkItem,
+@@ -1043,6 +1045,13 @@ class Dependency(gclient_utils.WorkItem,
                          merged_condition
                      )
  
@@ -59,7 +59,7 @@
                      gcs_deps.append(
                          GcsDependency(
                              parent=self,
-@@ -1052,6 +1061,8 @@ class Dependency(gclient_utils.WorkItem,
+@@ -1235,6 +1244,8 @@ class Dependency(gclient_utils.WorkItem,
  
          self._gn_args_from = local_scope.get("gclient_gn_args_from")
          self._gn_args_file = local_scope.get("gclient_gn_args_file")
@@ -68,7 +68,15 @@
          self._gn_args = local_scope.get("gclient_gn_args", [])
          # It doesn't make sense to set all of these, since setting gn_args_from
          # to another DEPS will make gclient ignore any other local gn_args*
-@@ -4737,6 +4748,7 @@ def CMDsync(parser, args):
+@@ -3868,6 +3879,7 @@ class GcsDependency(Dependency):
+         relative,
+         condition,
+     ):
++        if name and name[0:3] == "src": name = r"UC_OUT"+name[3:]
+         self.bucket = bucket
+         self.object_name = object_name
+         self.sha256sum = sha256sum
+@@ -5670,6 +5682,7 @@ def CMDsync(parser, args):
          default=[],
          help="Specify to skip processing of a certain type of dep.",
      )
@@ -86,7 +94,7 @@
  import errno
  import glob
  import json
-@@ -28,6 +27,15 @@ import scm
+@@ -29,6 +28,15 @@ import scm
  import subprocess2
  import trace_utils
  
@@ -102,7 +110,7 @@
  
  class NoUsableRevError(gclient_utils.Error):
      """Raised if requested revision isn't found in checkout."""
-@@ -271,7 +279,7 @@ def _canonical_git_repo(url):
+@@ -272,7 +280,7 @@ def _canonical_git_repo(url):
      )
  
  
@@ -111,7 +119,7 @@
      """How checkouts relate to the git cache when cache_dir is set."""
  
      # clone --shared, fetch URL stays on the mirror; the checkout only works
-@@ -1258,9 +1266,7 @@ class GitWrapper(SCMWrapper):
+@@ -1242,9 +1250,7 @@ class GitWrapper(SCMWrapper):
          self._SetFetchConfig(options)
  
          # Fetch upstream if we don't already have |revision|.
@@ -122,7 +130,7 @@
              self._Fetch(options, prune=options.force)
  
              if not scm.GIT.IsValidRevision(
-@@ -1277,7 +1283,7 @@ class GitWrapper(SCMWrapper):
+@@ -1261,7 +1267,7 @@ class GitWrapper(SCMWrapper):
  
          # This is a big hammer, debatable if it should even be here...
          if options.force or options.reset:
@@ -131,7 +139,7 @@
              if options.upstream and upstream_branch:
                  target = upstream_branch
              self._Scrub(target, options)
-@@ -1292,7 +1298,6 @@ class GitWrapper(SCMWrapper):
+@@ -1276,7 +1282,6 @@ class GitWrapper(SCMWrapper):
              # to the checkout step.
              if not (options.force or options.reset):
                  self._CheckClean(revision)
@@ -139,7 +147,7 @@
  
              if not current_revision:
                  current_revision = self._Capture(
-@@ -2242,8 +2247,7 @@ class GitWrapper(SCMWrapper):
+@@ -2230,8 +2235,7 @@ class GitWrapper(SCMWrapper):
                  fetch_cmd.append("--no-tags")
              elif quiet:
                  fetch_cmd.append("--quiet")
