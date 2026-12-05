@@ -52,6 +52,10 @@ The list of files to remove are determined by the config file `pruning.list`. Th
 
 With a few patches from ungoogled-chromium, any requests with these domain names sent via `net::URLRequest` in the Chromium code are blocked and notify the user via a info bar.
 
+The `qjz9zk` suffix is a project-wide placeholder, not a reserved TLD and not a security boundary by itself. Its purpose is to make substituted source domains distinctive and to avoid retaining real Google hostnames in matched Chromium strings. The exact string has no special networking meaning; all replacement rules use it so the substitutions remain consistent. The request blocker and infobar provide request-level enforcement, while domain substitution is a backup for detecting potentially unpatched requests.
+
+RFC 2606 `.invalid` was suggested as a more standard reserved suffix in [#1681](https://github.com/ungoogled-software/ungoogled-chromium/issues/1681), but that discussion did not produce an agreement to change the established suffix. This documents the current convention without claiming that `qjz9zk` can never resolve or that domain substitution prevents every DNS request.
+
 Similar to binary pruning, the list of files to modify are listed in `domain_substitution.list`; it is also updated with `devutils/update_lists.py`.
 
 The regular expressions to use are listed in `domain_regex.list`; the search and replacement expressions are delimited with a pound (`#`) symbol. The restrictions for the entries are as follows:
