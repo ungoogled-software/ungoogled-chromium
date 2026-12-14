@@ -27,7 +27,7 @@ sys.path.pop(0)
 
 def check_downloads_ini(downloads_ini_iter):
     """
-    Combines and checks if the the downloads.ini files provided are valid.
+    Combines and checks if the downloads.ini files provided are valid.
 
     downloads_ini_iter must be an iterable of strings to downloads.ini files.
 
