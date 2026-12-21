@@ -2,15 +2,20 @@
 
 --- a/chrome/browser/media/webrtc/webrtc_log_uploader.cc
 +++ b/chrome/browser/media/webrtc/webrtc_log_uploader.cc
-@@ -184,31 +184,13 @@ void WebRtcLogUploader::OnLoggingStopped
-   // confident it won't be triggered.
-   DCHECK(!upload_done_data.paths.directory.empty());
+@@ -211,10 +211,6 @@ void WebRtcLogUploader::OnLoggingStopped
+   CHECK(log_buffer.get(), base::NotFatalUntil::M161);
+   CHECK(meta_data.get(), base::NotFatalUntil::M161);
  
 -  std::string compressed_log = CompressLog(log_buffer.get());
 -
 -  std::string local_log_id;
 -
-   if (base::PathExists(upload_done_data.paths.directory)) {
+   // |upload_done_data.paths.directory| may be empty if
+   // GetLogDirectoryAndEnsureExists() failed; in that case, skip local storage
+   // and still proceed with uploading the in-memory log.
+@@ -222,25 +218,11 @@ void WebRtcLogUploader::OnLoggingStopped
+       base::PathExists(upload_done_data.paths.directory) &&
+       !base::IsLink(upload_done_data.paths.directory)) {
      webrtc_logging::DeleteOldWebRtcLogFiles({upload_done_data.paths.directory});
 -
 -    local_log_id =
@@ -31,11 +36,11 @@
    if (is_text_log_upload_allowed) {
 -    PrepareMultipartPostData(site, compressed_log, std::move(meta_data),
 -                             std::move(upload_done_data));
-+    NotifyUploadDoneAndLogStats(net::HTTP_OK, net::OK, "", std::move(upload_done_data));
++    NotifyUploadDoneAndLogStats(net::HTTP_OK, net::OK, "", std::move(upload_done_data), false);
    } else {
      main_task_runner_->PostTask(
          FROM_HERE,
-@@ -227,28 +209,7 @@ void WebRtcLogUploader::PrepareMultipart
+@@ -259,29 +241,7 @@ void WebRtcLogUploader::PrepareMultipart
    CHECK(!compressed_log.empty(), base::NotFatalUntil::M161);
    CHECK(meta_data.get(), base::NotFatalUntil::M161);
  
@@ -52,7 +57,8 @@
 -  if (post_data_) {
 -    *post_data_ = *post_data;
 -    NotifyUploadDoneAndLogStats(net::HTTP_OK, net::OK, "",
--                                std::move(upload_done_data));
+-                                std::move(upload_done_data),
+-                                /*is_invalid_report_id=*/false);
 -    return;
 -  }
 -
@@ -61,14 +67,27 @@
 -      base::BindOnce(&WebRtcLogUploader::UploadCompressedLog,
 -                     base::Unretained(this), std::move(upload_done_data),
 -                     std::move(post_data)));
-+  NotifyUploadDoneAndLogStats(net::HTTP_OK, net::OK, "", std::move(upload_done_data));
++  NotifyUploadDoneAndLogStats(net::HTTP_OK, net::OK, "", std::move(upload_done_data), false);
  }
  
  void WebRtcLogUploader::LoggingStoppedDoStore(
-@@ -263,48 +224,6 @@ void WebRtcLogUploader::LoggingStoppedDo
+@@ -296,63 +256,6 @@ void WebRtcLogUploader::LoggingStoppedDo
    CHECK(log_buffer.get(), base::NotFatalUntil::M161);
    CHECK(!log_paths.directory.empty(), base::NotFatalUntil::M161);
  
+-  if (base::IsLink(log_paths.directory)) {
+-    DeleteRtpDumpFiles(log_paths);
+-    // base::Unretained(this) is safe because WebRtcLogUploader is owned by
+-    // BrowserProcessImpl and outlives tasks on |main_task_runner_|.
+-    main_task_runner_->PostTask(
+-        FROM_HERE, base::BindOnce(&WebRtcLogUploader::DecreaseLogCount,
+-                                  base::Unretained(this)));
+-    main_task_runner_->PostTask(
+-        FROM_HERE, base::BindOnce(std::move(done_callback), false,
+-                                  "Invalid WebRTC log directory."));
+-    return;
+-  }
+-
 -  webrtc_logging::DeleteOldWebRtcLogFiles({log_paths.directory});
 -
 -  base::FilePath log_list_path =
@@ -108,15 +127,17 @@
 -    base::FilePath meta_path =
 -        log_paths.directory.AppendASCII(log_id).AddExtension(
 -            FILE_PATH_LITERAL(".meta"));
--    base::WriteFile(meta_path, pickle);
+-    if (!base::ImportantFileWriter::WriteFileAtomically(
+-            meta_path, pickle.AsStringView())) {
+-      DVLOG(1) << "Could not write WebRTC log metadata file.";
+-    }
 -  }
--
-   main_task_runner_->PostTask(
-       FROM_HERE, base::BindOnce(std::move(done_callback), true, ""));
  
+   // base::Unretained(this) is safe because WebRtcLogUploader is owned by
+   // BrowserProcessImpl and outlives tasks on |main_task_runner_|.
 --- a/chrome/browser/ui/browser_ui_prefs.cc
 +++ b/chrome/browser/ui/browser_ui_prefs.cc
-@@ -164,7 +164,7 @@ void RegisterBrowserUserPrefs(user_prefs
+@@ -162,7 +162,7 @@ void RegisterBrowserUserPrefs(user_prefs
    registry->RegisterStringPref(prefs::kWebRTCUDPPortRange, std::string());
    registry->RegisterBooleanPref(prefs::kWebRtcEventLogCollectionAllowed, false);
    registry->RegisterListPref(prefs::kWebRtcLocalIpsAllowedUrls);
