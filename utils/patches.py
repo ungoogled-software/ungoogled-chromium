@@ -177,6 +177,7 @@ def merge_patches(source_iter, destination, prepend=False):
         if patch_intersection:
             raise FileExistsError(f'Patches from {source_dir} have conflicting paths '
                                   f'with other sources: {patch_intersection}')
+        known_paths.update(patch_paths)
         series.extend(patch_paths)
         _copy_files(patch_paths, source_dir, destination)
     if prepend and (destination / 'series').exists():
