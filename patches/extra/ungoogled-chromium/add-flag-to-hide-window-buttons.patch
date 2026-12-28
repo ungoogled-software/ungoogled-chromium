@@ -44,6 +44,25 @@
  
    const int height =
        !GetBrowserView()->GetWebAppFrameToolbarPreferredSize().IsEmpty()
+--- a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
++++ b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+@@ -8,6 +8,7 @@
+
+ #import "base/apple/foundation_util.h"
+ #include "base/check_op.h"
++#include "base/command_line.h"
+ #include "base/functional/bind.h"
+ #include "base/i18n/rtl.h"
+ #include "base/memory/raw_ptr.h"
+@@ -749,6 +750,8 @@ void BrowserNativeWidgetMac::PopulateCreateWindowParam
+   } else if (browser_view_->GetIsNormalType() ||
+              browser_view_->GetIsWebAppType()) {
+     params->window_class = remote_cocoa::mojom::WindowClass::kBrowser;
++    params->hide_window_buttons =
++        base::CommandLine::ForCurrentProcess()->HasSwitch("hide-window-buttons");
+     params->style_mask |= NSWindowStyleMaskFullSizeContentView;
+
+     // Ensure tabstrip/profile button are visible.
 --- a/chrome/browser/ui/views/frame/opaque_browser_frame_view_layout.cc
 +++ b/chrome/browser/ui/views/frame/opaque_browser_frame_view_layout.cc
 @@ -8,6 +8,7 @@
@@ -77,24 +96,36 @@
 +     "bars and reclaims their space for tabs. ungoogled-chromium flag.",
 +     kOsDesktop, SINGLE_VALUE_TYPE("hide-window-buttons")},
  #endif  // CHROME_BROWSER_UNGOOGLED_FLAG_ENTRIES_H_
+--- a/components/remote_cocoa/app_shim/browser_native_widget_window_mac.h
++++ b/components/remote_cocoa/app_shim/browser_native_widget_window_mac.h
+@@ -9,6 +9,8 @@ REMOTE_COCOA_APP_SHIM_EXPORT
+
+ REMOTE_COCOA_APP_SHIM_EXPORT
+ @interface BrowserNativeWidgetWindow : NativeWidgetMacNSWindow
++- (void)hideWindowButtons;
++
+ // When set to `YES`, the traffic lights will always be shown. When set to `NO`,
+ // the traffic lights follow the default AppKit behavior.
+ - (void)setAlwaysShowTrafficLights:(BOOL)alwaysShow;
 --- a/components/remote_cocoa/app_shim/browser_native_widget_window_mac.mm
 +++ b/components/remote_cocoa/app_shim/browser_native_widget_window_mac.mm
-@@ -6,6 +6,7 @@
+@@ -38,10 +38,23 @@ - (void)setRevealAmount:(double)amount;
+ @implementation BrowserWindowFrame {
+   BOOL _inFullScreen;
+   BOOL _alwaysShowTrafficLights;
++  BOOL _hideWindowButtons;
+ }
  
- #import <AppKit/AppKit.h>
- 
-+#include "base/command_line.h"
- #include "base/mac/mac_util.h"
- #include "components/remote_cocoa/app_shim/native_widget_ns_window_bridge.h"
- #include "components/remote_cocoa/common/native_widget_ns_window_host.mojom.h"
-@@ -42,6 +43,14 @@ WEAK_IMPORT_ATTRIBUTE
- 
++- (void)hideWindowButtons {
++  _hideWindowButtons = YES;
++  [self maybeShowTrafficLights];
++}
++
  // NSThemeFrame overrides.
  
 +- (void)layout {
 +  [super layout];
-+  if (base::CommandLine::ForCurrentProcess()->HasSwitch(
-+          "hide-window-buttons")) {
++  if (_hideWindowButtons) {
 +    [self maybeShowTrafficLights];
 +  }
 +}
@@ -102,32 +133,29 @@
  // Note that while this has an effect on the location of the window control
  // widgets, this is also an important part of the functioning of immersive
  // fullscreen and must not be removed lest that break.
-@@ -107,7 +116,8 @@ WEAK_IMPORT_ATTRIBUTE
+@@ -107,7 +120,7 @@ - (void)setButtonRevealAmount:(double)amount {
    // adjusting the visibility of the traffic lights. The layout changes are
    // desired and should be left intact.
    [super setButtonRevealAmount:amount];
 -  if (amount == 1.0) {
-+  if (amount == 1.0 && !base::CommandLine::ForCurrentProcess()->HasSwitch(
-+                           "hide-window-buttons")) {
++  if (amount == 1.0 && !_hideWindowButtons) {
      return;
    }
  
-@@ -120,7 +130,9 @@ WEAK_IMPORT_ATTRIBUTE
+@@ -120,7 +133,7 @@ - (void)maybeShowTrafficLights {
  }
  
  - (void)maybeShowTrafficLights {
 -  if (!_alwaysShowTrafficLights) {
-+  const bool hide_window_buttons =
-+      base::CommandLine::ForCurrentProcess()->HasSwitch("hide-window-buttons");
-+  if (!_alwaysShowTrafficLights && !hide_window_buttons) {
++  if (!_alwaysShowTrafficLights && !_hideWindowButtons) {
      return;
    }
    NSWindow* window = [self window];
-@@ -131,6 +143,12 @@ WEAK_IMPORT_ATTRIBUTE
+@@ -131,6 +144,12 @@ - (void)maybeShowTrafficLights {
    };
    for (NSWindowButton type : kButtons) {
      NSButton* button = [window standardWindowButton:type];
-+    if (hide_window_buttons) {
++    if (_hideWindowButtons) {
 +      if (!button.hidden) {
 +        button.hidden = YES;
 +      }
@@ -136,3 +164,72 @@
      CHECK(button);
      CHECK([button isKindOfClass:[_NSThemeWidget class]]);
      [button setAlphaValue:1.0];
+@@ -215,6 +234,11 @@ - (void)_handleFocusToolbarHotKey:(id)unknown {
+     bridge->host()->OnFocusWindowToolbar();
+ }
+
++- (void)hideWindowButtons {
++  [base::apple::ObjCCast<BrowserWindowFrame>(self.contentView.superview)
++      hideWindowButtons];
++}
++
+ - (void)setAlwaysShowTrafficLights:(BOOL)alwaysShow {
+   [base::apple::ObjCCastStrict<BrowserWindowFrame>(self.contentView.superview)
+       setAlwaysShowTrafficLights:alwaysShow];
+--- a/components/remote_cocoa/app_shim/browser_native_widget_window_mac_unittests.mm
++++ b/components/remote_cocoa/app_shim/browser_native_widget_window_mac_unittests.mm
+@@ -99,6 +99,30 @@ TEST(BrowserNativeWidgetWindowTest, AlwaysShowTrafficL
+   EXPECT_EQ(theme_frame.closeButton.alphaValue, 0.0);
+   EXPECT_EQ(theme_frame.minimizeButton.alphaValue, 0.0);
+   EXPECT_EQ(theme_frame.zoomButton.alphaValue, 0.0);
++}
++
++TEST(BrowserNativeWidgetWindowTest, HideWindowButtonsFromCreateParams) {
++  for (bool hide : {false, true}) {
++    auto params = remote_cocoa::mojom::CreateWindowParams::New();
++    params->window_class = remote_cocoa::mojom::WindowClass::kBrowser;
++    params->style_mask = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
++                         NSWindowStyleMaskMiniaturizable |
++                         NSWindowStyleMaskResizable |
++                         NSWindowStyleMaskFullSizeContentView;
++    params->titlebar_appears_transparent = true;
++    params->window_title_hidden = true;
++    params->hide_window_buttons = hide;
++    auto* window = remote_cocoa::NativeWidgetNSWindowBridge::CreateNSWindow(
++        params.get());
++    auto* frame = base::apple::ObjCCastStrict<NSThemeFrame>(
++        window.contentView.superview);
++    [frame layoutSubtreeIfNeeded];
++    [frame setButtonRevealAmount:0.0];
++    [frame setButtonRevealAmount:1.0];
++    EXPECT_EQ(hide, frame.closeButton.hidden);
++    EXPECT_EQ(hide, frame.minimizeButton.hidden);
++    EXPECT_EQ(hide, frame.zoomButton.hidden);
++  }
+ }
+
+ // Test that a window with enforceNeverMadeVisible cannot be ordered in.
+--- a/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm
++++ b/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm
+@@ -400,6 +400,10 @@ NativeWidgetMacNSWindow* NativeWidgetNSWindowBridge::C
+                     styleMask:params->style_mask
+                       backing:NSBackingStoreBuffered
+                         defer:NO];
++      if (params->hide_window_buttons) {
++        [base::apple::ObjCCastStrict<BrowserNativeWidgetWindow>(ns_window)
++            hideWindowButtons];
++      }
+       break;
+     case mojom::WindowClass::kFrameless:
+       ns_window = [[NativeWidgetMacFramelessNSWindow alloc]
+--- a/components/remote_cocoa/common/native_widget_ns_window.mojom
++++ b/components/remote_cocoa/common/native_widget_ns_window.mojom
+@@ -49,6 +49,8 @@ struct CreateWindowParams {
+
+   // Whether or not window animations should be initially enabled.
+   bool animation_enabled;
++
++  bool hide_window_buttons;
+ };
+
+ // Ways of changing the visibility of the bridged NSWindow.
