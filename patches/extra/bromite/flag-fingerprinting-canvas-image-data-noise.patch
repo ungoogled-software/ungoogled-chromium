@@ -34,7 +34,7 @@ approach to change color components.
  #endif  // CHROME_BROWSER_BROMITE_FLAG_ENTRIES_H_
 --- a/content/browser/renderer_host/render_process_host_impl.cc
 +++ b/content/browser/renderer_host/render_process_host_impl.cc
-@@ -4003,6 +4003,7 @@ void RenderProcessHostImpl::PropagateBro
+@@ -3989,6 +3989,7 @@ void RenderProcessHostImpl::PropagateBro
        switches::kFileUrlPathAlias,
        switches::kFingerprintingClientRectsNoise,
        switches::kFingerprintingCanvasMeasureTextNoise,
@@ -44,7 +44,7 @@ approach to change color components.
        switches::kForceHighContrast,
 --- a/content/child/runtime_features.cc
 +++ b/content/child/runtime_features.cc
-@@ -382,6 +382,8 @@ void SetRuntimeFeaturesFromCommandLine(c
+@@ -372,6 +372,8 @@ void SetRuntimeFeaturesFromCommandLine(c
         switches::kFingerprintingClientRectsNoise, true},
        {wrf::EnableFingerprintingCanvasMeasureTextNoise,
         switches::kFingerprintingCanvasMeasureTextNoise, true},
@@ -55,7 +55,7 @@ approach to change color components.
    for (const auto& mapping : switch_to_feature_mapping) {
 --- a/third_party/blink/public/platform/web_runtime_features.h
 +++ b/third_party/blink/public/platform/web_runtime_features.h
-@@ -76,6 +76,7 @@ class BLINK_PLATFORM_EXPORT WebRuntimeFe
+@@ -96,6 +96,7 @@ class BLINK_PLATFORM_EXPORT WebRuntimeFe
  
    static void EnableFingerprintingClientRectsNoise(bool);
    static void EnableFingerprintingCanvasMeasureTextNoise(bool);
@@ -65,19 +65,19 @@ approach to change color components.
  
 --- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
 +++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
-@@ -1520,6 +1520,9 @@ ImageData* BaseRenderingContext2D::getIm
+@@ -1689,6 +1689,9 @@ ImageData* BaseRenderingContext2D::getIm
            snapshot->PaintImageForCurrentFrame().GetSkImageInfo().bounds();
        DCHECK(!bounds.intersect(SkIRect::MakeXYWH(sx, sy, sw, sh)));
      }
 +    if (read_pixels_successful && RuntimeEnabledFeatures::FingerprintingCanvasImageDataNoiseEnabled()) {
-+      StaticBitmapImage::ShuffleSubchannelColorData(image_data_pixmap.addr(), image_data_pixmap.info());
++      StaticBitmapImage::ShuffleSubchannelColorData(image_data->GetSkPixmap().addr(), image_data->GetSkPixmap().info());
 +    }
    }
  
    return image_data;
 --- a/third_party/blink/renderer/platform/BUILD.gn
 +++ b/third_party/blink/renderer/platform/BUILD.gn
-@@ -1812,7 +1812,9 @@ component("platform") {
+@@ -1836,7 +1836,9 @@ component("platform") {
      "//third_party/blink/renderer:non_test_config",
    ]
  
@@ -90,7 +90,7 @@ approach to change color components.
      ":character_property_data",
 --- a/third_party/blink/renderer/platform/exported/web_runtime_features.cc
 +++ b/third_party/blink/renderer/platform/exported/web_runtime_features.cc
-@@ -135,4 +135,8 @@ void WebRuntimeFeatures::EnableFingerpri
+@@ -150,4 +150,8 @@ void WebRuntimeFeatures::EnableFingerpri
    RuntimeEnabledFeatures::SetFingerprintingCanvasMeasureTextNoiseEnabled(enable);
  }
  
@@ -109,8 +109,8 @@ approach to change color components.
 +#include "base/logging.h"
  #include "base/numerics/checked_math.h"
  #include "gpu/command_buffer/client/gles2_interface.h"
- #include "third_party/blink/renderer/platform/graphics/accelerated_static_bitmap_image.h"
-@@ -11,11 +13,13 @@
+ #include "skia/ext/skia_utils_base.h"
+@@ -12,11 +14,13 @@
  #include "third_party/blink/renderer/platform/graphics/image_observer.h"
  #include "third_party/blink/renderer/platform/graphics/paint/paint_image.h"
  #include "third_party/blink/renderer/platform/graphics/unaccelerated_static_bitmap_image.h"
@@ -124,7 +124,7 @@ approach to change color components.
  #include "ui/gfx/geometry/skia_conversions.h"
  #include "v8/include/v8.h"
  
-@@ -116,4 +120,154 @@ void StaticBitmapImage::DrawHelper(cc::P
+@@ -117,4 +121,154 @@ void StaticBitmapImage::DrawHelper(cc::P
                          ToSkiaRectConstraint(draw_options.clamping_mode));
  }
  
@@ -314,7 +314,7 @@ approach to change color components.
        SkJpegEncoder::Options options;
 --- a/third_party/blink/renderer/platform/runtime_enabled_features.json5
 +++ b/third_party/blink/renderer/platform/runtime_enabled_features.json5
-@@ -3366,6 +3366,9 @@
+@@ -3497,6 +3497,9 @@
        name: "FingerprintingCanvasMeasureTextNoise",
      },
      {

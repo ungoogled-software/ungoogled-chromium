@@ -1,0 +1,179 @@
+# https://chromium-review.googlesource.com/c/chromium/src/+/9004891
+
+--- a/components/pdf/renderer/BUILD.gn
++++ b/components/pdf/renderer/BUILD.gn
+@@ -52,7 +52,6 @@ static_library("renderer") {
+     "//pdf:pdf_accessibility_constants_helper",
+     "//pdf:pdf_view_web_plugin",
+     "//printing/buildflags",
+-    "//services/screen_ai/buildflags",
+     "//services/strings",
+     "//skia",
+     "//third_party/blink/public:blink",
+@@ -71,6 +70,7 @@ static_library("renderer") {
+     "//mojo/public/cpp/bindings",
+     "//pdf:structs",
+     "//pdf/mojom",
++    "//services/screen_ai/buildflags",
+     "//ui/accessibility",
+     "//ui/gfx/geometry",
+   ]
+@@ -79,7 +79,7 @@ static_library("renderer") {
+     deps += [ "//components/printing/renderer" ]
+   }
+   if (enable_screen_ai_service) {
+-    deps += [ "//services/screen_ai/public/mojom" ]
++    public_deps += [ "//services/screen_ai/public/mojom" ]
+   }
+ }
+ 
+--- a/components/pdf/renderer/pdf_view_web_plugin_client.h
++++ b/components/pdf/renderer/pdf_view_web_plugin_client.h
+@@ -7,12 +7,16 @@
+ 
+ #include <memory>
+ 
+-#include "base/functional/callback.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
+-#include "mojo/public/cpp/bindings/remote.h"
+ #include "pdf/pdf_view_web_plugin.h"
++#include "services/screen_ai/buildflags/buildflags.h"
++
++#if BUILDFLAG(ENABLE_SCREEN_AI_SERVICE)
++#include "base/functional/callback.h"
++#include "mojo/public/cpp/bindings/remote.h"
+ #include "services/screen_ai/public/mojom/screen_ai_service.mojom.h"
++#endif
+ 
+ namespace blink {
+ class WebLocalFrame;
+@@ -117,8 +121,10 @@ class PdfViewWebPluginClient : public ch
+ 
+   raw_ptr<blink::WebPluginContainer> plugin_container_;
+ 
++#if BUILDFLAG(ENABLE_SCREEN_AI_SERVICE)
+   mojo::Remote<screen_ai::mojom::ScreenAIAnnotator> screen_ai_annotator_;
+   base::RepeatingClosure ocr_disconnect_callback_;
++#endif
+ 
+   base::WeakPtrFactory<PdfViewWebPluginClient> weak_factory_{this};
+ };
+--- a/components/pdf_strings.grdp
++++ b/components/pdf_strings.grdp
+@@ -462,6 +462,11 @@
+         Uploading to Google Drive...
+       </message>
+     </if>
++    <!-- Referenced unconditionally whenever enable_pdf is true, even if
++         enable_screen_ai_service is false. -->
++    <message name="IDS_PDF_SEARCHIFY_IN_PROGRESS" desc="Notification that extracting text from PDF is in progress.">
++      Extracting text from PDF...
++    </message>
+   </if>
+   <if expr="enable_screen_ai_service">
+     <message name="IDS_PDF_OCR_FEATURE_ALERT" is_accessibility_with_no_ui="true" desc="Notification of the PDF OCR feature when the user encounters an inaccessible PDF.">
+@@ -479,8 +484,5 @@
+     <message name="IDS_PDF_OCR_POSTAMBLE_PAGE" is_accessibility_with_no_ui="true" desc="Notification that appears on a page on its own and which is used to inform the user that OCR is still in progress.">
+       Extracting text in next few pages
+     </message>
+-    <message name="IDS_PDF_SEARCHIFY_IN_PROGRESS" desc="Notification that extracting text from PDF is in progress.">
+-      Extracting text from PDF...
+-    </message>
+   </if>
+ </grit-part>
+--- a/pdf/pdfium/pdfium_engine.cc
++++ b/pdf/pdfium/pdfium_engine.cc
+@@ -5526,10 +5526,6 @@ void PDFiumEngine::OnHasSearchifyText()
+   }
+ }
+ 
+-bool PDFiumEngine::IsPageScheduledForPaint(uint32_t page_index) const {
+-  return GetProgressiveIndex(page_index).has_value();
+-}
+-
+ void PDFiumEngine::MaybeUnloadPage(int page_index) {
+   if (!IsPageVisible(page_index)) {
+     pages_[page_index]->Unload();
+@@ -5537,6 +5533,10 @@ void PDFiumEngine::MaybeUnloadPage(int p
+ }
+ #endif  // BUILDFLAG(ENABLE_SCREEN_AI_SERVICE)
+ 
++bool PDFiumEngine::IsPageScheduledForPaint(uint32_t page_index) const {
++  return GetProgressiveIndex(page_index).has_value();
++}
++
+ bool PDFiumEngine::HasMeaningfulText() {
+   if (!document_loaded_) {
+     return false;
+--- a/pdf/pdfium/pdfium_engine.h
++++ b/pdf/pdfium/pdfium_engine.h
+@@ -650,13 +650,13 @@ class PDFiumEngine : public DocumentLoad
+     return searchifier_.get();
+   }
+ 
+-  // Tells if the page is in `progressive_paints_`
+-  bool IsPageScheduledForPaint(uint32_t page_index) const;
+-
+   // Unloads the page if it is not visible or prevented from unloading.
+   void MaybeUnloadPage(int page_index);
+ #endif  // BUILDFLAG(ENABLE_SCREEN_AI_SERVICE)
+ 
++  // Tells if the page is in `progressive_paints_`
++  bool IsPageScheduledForPaint(uint32_t page_index) const;
++
+   void UnsupportedFeature(const std::string& feature);
+ 
+   FPDF_AVAIL fpdf_availability() const;
+--- a/pdf/pdfium/pdfium_engine_unittest.cc
++++ b/pdf/pdfium/pdfium_engine_unittest.cc
+@@ -223,6 +223,7 @@ void SimulateMultiClick(PDFiumEngine& en
+   }
+ }
+ 
++#if BUILDFLAG(ENABLE_PDF_INK2)
+ std::u16string UTF16BEBlobToString(base::span<const unsigned char> blob) {
+   if (blob.empty()) {
+     return u"";
+@@ -264,6 +265,7 @@ TestFont GetTestEmojiFont() {
+       .font_id = static_cast<FontId>(typeface->uniqueID()),
+   };
+ }
++#endif  // BUILDFLAG(ENABLE_PDF_INK2)
+ 
+ }  // namespace
+ 
+--- a/pdf/pdfium/pdfium_page.cc
++++ b/pdf/pdfium/pdfium_page.cc
+@@ -50,6 +50,7 @@
+ #include "third_party/pdfium/public/fpdf_catalog.h"
+ #include "third_party/pdfium/public/fpdf_edit.h"
+ #include "third_party/pdfium/public/fpdfview.h"
++#include "third_party/skia/include/core/SkBitmap.h"
+ #include "ui/accessibility/accessibility_features.h"
+ #include "ui/gfx/geometry/point.h"
+ #include "ui/gfx/geometry/point_f.h"
+@@ -62,10 +63,6 @@
+ #include "ui/gfx/range/range.h"
+ #include "url/gurl.h"
+ 
+-#if BUILDFLAG(ENABLE_SCREEN_AI_SERVICE)
+-#include "third_party/skia/include/core/SkBitmap.h"
+-#endif
+-
+ using printing::ConvertUnitFloat;
+ using printing::kPixelsPerInch;
+ using printing::kPointsPerInch;
+--- a/pdf/pdfium/pdfium_page.h
++++ b/pdf/pdfium/pdfium_page.h
+@@ -30,9 +30,7 @@
+ #include "ui/gfx/geometry/rect.h"
+ #include "ui/gfx/geometry/rect_f.h"
+ 
+-#if BUILDFLAG(ENABLE_SCREEN_AI_SERVICE)
+-#include "third_party/skia/include/core/SkBitmap.h"
+-#endif
++class SkBitmap;
+ 
+ namespace gfx {
+ class Point;
