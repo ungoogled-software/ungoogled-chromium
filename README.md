@@ -109,7 +109,8 @@ ungoogled-chromium is available in the following **software repositories**:
 * macOS: Available in [Homebrew](https://brew.sh/) as [`ungoogled-chromium`](https://formulae.brew.sh/cask/ungoogled-chromium). Just run `brew install --cask ungoogled-chromium`. Chromium will appear in your `/Applications` directory.
 * FreeBSD: Available in pkg as [`www/ungoogled-chromium`](https://www.freshports.org/www/ungoogled-chromium/).
 * OpenBSD: Available in ports as [`www/ungoogled-chromium`](https://github.com/openbsd/ports/tree/master/www/ungoogled-chromium).
-* [openSUSE](https://www.opensuse.org/): Available as [`ungoogled-chromium`](https://software.opensuse.org//download.html?project=network%3Achromium&package=ungoogled-chromium). 
+* [openSUSE](https://www.opensuse.org/): Available as [`ungoogled-chromium`](https://software.opensuse.org//download.html?project=network%3Achromium&package=ungoogled-chromium).
+* [Trisquel GNU/Linux](https://trisquel.info/): Available as [`ungoogled-chromium`](https://packages.trisquel.org/ecne/ungoogled-chromium) since Trisquel 12 (Ecne).
 
 If your GNU/Linux distribution is not listed, there are distro-independent builds available via the following **package managers**:
 
